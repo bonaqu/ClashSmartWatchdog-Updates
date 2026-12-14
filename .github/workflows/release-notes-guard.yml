@@ -1,0 +1,32 @@
+name: Watchdog release description guard
+on:
+  push:
+    branches: [bonaqu_projects]
+    paths:
+      - AGENTS.md
+      - release-notes-template.md
+      - tools/check_release_notes.py
+      - .github/workflows/release-notes-guard.yml
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: bonaqu_projects
+      - name: Regression tests and user-facing template
+        run: |
+          python3 tools/check_release_notes.py self-test
+          python3 tools/check_release_notes.py check release-notes-template.md
+      - name: Verify the latest public release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/bonaqu/ClashSmartWatchdog-Updates/releases/latest > "$RUNNER_TEMP/release.json"
+          python3 tools/check_release_notes.py verify "$RUNNER_TEMP/release.json"
