@@ -1,0 +1,70 @@
+name: Publish verified Watchdog 14.9.59
+
+on:
+  push:
+    branches: ['publish/v14.9.59']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-14-9-59
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'bonaqu/ClashSmartWatchdog-Updates'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify release package before upload
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, io, json, pathlib, re, zipfile
+          p = pathlib.Path('release-assets/ClashSmartWatchdog-14.9.59-local-source-installer.zip')
+          data = p.read_bytes()
+          assert len(data) == 3109376
+          assert hashlib.sha256(data).hexdigest() == 'e702d61d91693819fe59ac606e93b1e4630f674197922e22b1841cc7a1982f19'
+          with zipfile.ZipFile(io.BytesIO(data)) as z:
+              assert z.testzip() is None
+              assert len(z.namelist()) == 181
+              manifest = {}
+              for line in z.read('SHA256SUMS.txt').decode('ascii').splitlines():
+                  m = re.fullmatch(r'([a-f0-9]{64})  (.+)', line)
+                  assert m and m[2] not in manifest
+                  manifest[m[2]] = m[1]
+              assert len(manifest) == 180
+              assert set(z.namelist()) == set(manifest) | {'SHA256SUMS.txt'}
+              assert all(hashlib.sha256(z.read(name)).hexdigest() == digest for name, digest in manifest.items())
+              assert json.loads(z.read('manifest.json'))['version'] == '14.9.59'
+          PY
+      - name: Publish only after verifying uploaded draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if gh release view v14.9.59 >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace it.' >&2
+            exit 1
+          fi
+          gh release create v14.9.59 "release-assets/ClashSmartWatchdog-14.9.59-local-source-installer.zip" --draft --target bonaqu_projects --title "Clash Smart Watchdog 14.9.59" --notes-file release-assets/RELEASE_NOTES_14_9_59.md
+          gh api "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name == "v14.9.59")' > "$RUNNER_TEMP/watchdog-release.json"
+          python - <<'PY'
+          import json, os, pathlib
+          r = json.loads((pathlib.Path(os.environ['RUNNER_TEMP']) / 'watchdog-release.json').read_text())
+          assert r['tag_name'] == 'v14.9.59' and r['draft'] and not r['prerelease']
+          assert len(r['assets']) == 1
+          a = r['assets'][0]
+          assert a['name'] == 'ClashSmartWatchdog-14.9.59-local-source-installer.zip' and a['size'] == 3109376 and a['state'] == 'uploaded'
+          assert a['digest'] == 'sha256:e702d61d91693819fe59ac606e93b1e4630f674197922e22b1841cc7a1982f19'
+          PY
+          gh release edit v14.9.59 --draft=false --latest
+          gh release view v14.9.59 --json tagName,isDraft,isPrerelease,url
