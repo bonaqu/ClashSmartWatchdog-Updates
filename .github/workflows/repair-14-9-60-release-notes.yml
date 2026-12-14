@@ -1,0 +1,65 @@
+name: Repair 14.9.60 release description
+on:
+  push:
+    branches: ['fix/14-9-60-release-notes']
+permissions:
+  contents: read
+jobs:
+  update-notes:
+    if: github.repository == 'bonaqu/ClashSmartWatchdog-Updates'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Watchdog release note format
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          lines = Path("release-notes-14.9.60.md").read_text(encoding="utf-8").splitlines()
+          assert lines[0] == "## Что нового", "Watchdog requires the exact heading"
+          while lines and (not lines[0].strip() or lines[0].lstrip("# ").casefold() == "что нового"):
+              lines.pop(0)
+          visible = []
+          for line in lines:
+              if line.startswith(("## ", "При переходе с ", "Для обновления в приложении")):
+                  break
+              visible.append(line)
+          assert sum(line.startswith("- ") for line in visible) >= 8, "Notes would be empty or incomplete"
+          assert "Проверка скорости нод" in "\n".join(visible)
+          assert "Автоматический подбор нод" in "\n".join(visible)
+          print("PASS: release notes match installed Watchdog parser")
+          PY
+      - name: Edit description only and confirm installed update remains valid
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v14.9.60" > "$RUNNER_TEMP/release-before.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          r = json.loads((pathlib.Path(os.environ["RUNNER_TEMP"]) / "release-before.json").read_text())
+          assert r["id"] == 481983550 and r["tag_name"] == "v14.9.60"
+          assert not r["draft"] and not r["prerelease"]
+          assert len(r["assets"]) == 1
+          a = r["assets"][0]
+          assert a["id"] == 880702678 and a["name"] == "ClashSmartWatchdog-14.9.60-local-source-installer.zip"
+          assert a["digest"] == "sha256:c03f1d37cd2e88cbef77f697ddc192e9dcb50f81443f1baa55e8d58861491aa0"
+          PY
+          gh release edit v14.9.60 --repo "$GITHUB_REPOSITORY" --notes-file release-notes-14.9.60.md
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release-after.json"
+          python3 - <<'PY'
+          import json, os, pathlib
+          p = pathlib.Path(os.environ["RUNNER_TEMP"])
+          before = json.loads((p / "release-before.json").read_text())
+          after = json.loads((p / "release-after.json").read_text())
+          for field in ("id", "tag_name", "name", "draft", "prerelease", "target_commitish"):
+              assert before[field] == after[field], field
+          def assets(r):
+              return [(a["id"], a["name"], a["digest"], a["size"]) for a in r["assets"]]
+          assert assets(before) == assets(after)
+          assert after["body"].strip() == pathlib.Path("release-notes-14.9.60.md").read_text(encoding="utf-8").strip()
+          assert after["body"].startswith("## Что нового\n")
+          print("PASS: latest release notes corrected; update asset and digest unchanged")
+          PY
