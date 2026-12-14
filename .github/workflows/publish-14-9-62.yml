@@ -1,0 +1,42 @@
+name: Publish verified 14.9.62 update
+on:
+  push:
+    branches: ['publish/14-9-62']
+permissions:
+  contents: read
+concurrency:
+  group: release-14-9-62
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'bonaqu/ClashSmartWatchdog-Updates'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release notes before publishing
+        run: |
+          python3 tools/check_release_notes.py self-test
+          python3 tools/check_release_notes.py check release-notes-14.9.62.md
+      - name: Fetch previous digest-verified public package
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/watchdog-release"
+          curl --fail --location --retry 2 --max-time 120 'https://github.com/bonaqu/ClashSmartWatchdog-Updates/releases/download/v14.9.61/ClashSmartWatchdog-14.9.61-local-source-installer.zip' -o "$RUNNER_TEMP/watchdog-release/base.zip"
+          echo "00f19fbfc755e8b615f86f7f9769d015e3600fee474909c55db2c365569f9e15  $RUNNER_TEMP/watchdog-release/base.zip" | sha256sum --check
+      - name: Verify identical release source files and rebuild ZIP
+        run: |
+          set -euo pipefail
+          python3 publish_verified_release.py "$RUNNER_TEMP/watchdog-release/base.zip" "$RUNNER_TEMP/watchdog-release/ClashSmartWatchdog-14.9.62-local-source-installer.zip"
+      - name: Publish via guarded update publisher
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/watchdog-release/ClashSmartWatchdog-14.9.62-local-source-installer.zip"
+          digest="$(sha256sum "$archive" | cut -d ' ' -f1)"
+          python3 tools/check_release_notes.py publish --tag v14.9.62 --notes release-notes-14.9.62.md --archive "$archive" --sha256 "$digest"
+          gh api repos/bonaqu/ClashSmartWatchdog-Updates/releases/latest > "$RUNNER_TEMP/release.json"
+          python3 tools/check_release_notes.py verify "$RUNNER_TEMP/release.json" --expected-notes release-notes-14.9.62.md --tag v14.9.62

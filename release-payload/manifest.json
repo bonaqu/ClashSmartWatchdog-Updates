@@ -1,0 +1,19 @@
+{
+  "product": "Clash Smart Watchdog",
+  "version": "14.9.62",
+  "channel": "verified-smart-switch",
+  "releaseDate": "2026-12-14",
+  "target": "Windows x64",
+  "framework": ".NET 10 LTS self-contained",
+  "minimumPowerShellInstaller": "5.1",
+  "clashVergeTestedProfile": "2.5.8 / Mihomo 1.19.32",
+  "entryPoint": "START_HERE.cmd",
+  "sourceIncluded": true,
+  "legacyRollbackIncluded": false,
+  "profileFiles": [
+    "Clash_Profile/01_RULES_FINAL_V14.txt",
+    "Clash_Profile/02_SCRIPT_FINAL_V14_WATCHDOG.txt",
+    "Clash_Profile/03_DNS_FINAL_V14.yaml",
+    "Clash_Profile/04_MERGE_FINAL_V14.yaml"
+  ]
+}
