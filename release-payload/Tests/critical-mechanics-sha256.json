@@ -1,0 +1,17 @@
+{
+    "Clash_Profile/01_RULES_FINAL_V13.txt":  "3ca8961de0783ecd283e84eb89d1daab9c94449ffe1bc9570c35c81b1b461e30",
+    "Clash_Profile/01_RULES_FINAL_V14.txt":  "3ca8961de0783ecd283e84eb89d1daab9c94449ffe1bc9570c35c81b1b461e30",
+    "Clash_Profile/02_SCRIPT_FINAL_V13_WATCHDOG.txt":  "f815d2345b950a1565bf34ea2cad7f4d74f0ee6927765e8adfdc85bdffbf3671",
+    "Clash_Profile/02_SCRIPT_FINAL_V14_WATCHDOG.txt":  "8a860480768f23377093afca8a8a26ff0cdcb4cd4ceb7eff3a58fd777b7b8798",
+    "Clash_Profile/03_DNS_FINAL_V13.yaml":  "60f63a04e9f147d8b0d8eb87a1ec75905498402d6a4978337caaa5bff39f8ab0",
+    "Clash_Profile/03_DNS_FINAL_V14.yaml":  "1341f4209418064a84fc0f686a473cafd4729cebe4faebce16ffdcd7d859dafd",
+    "Clash_Profile/04_MERGE_FINAL_V13.yaml":  "8b84f64fc6cc30661a8fc9529d309e2608c1a14329904db096f2a19daff36a2c",
+    "Clash_Profile/04_MERGE_FINAL_V14.yaml":  "8aec9e72a9562c6775ba1b5c2713d017b320f181e89bf83f9a7998087ab65f1a",
+    "Source/ClashSmartWatchdog/WatchdogEngine.cs":  "b10e7974abb8348359ff3ce7a23fef069ed7495e9ae73c2de3a88055e70d1e94",
+    "Source/ClashSmartWatchdog/MihomoClient.cs":  "bfbb2d0508f41b56708620b392775f4169b6a4bab7dff6e97bfe4ad0d082f786",
+    "Source/ClashSmartWatchdog/CurlSpeedProbe.cs":  "8d5f70821c742ce017b126521360980efaa2f42497b6e8165ddd7428aad81335",
+    "Source/ClashSmartWatchdog/SqliteStore.cs":  "40b8b00c807696b9f175bdfaed3f741400cbf43e2cf2816fe61fb9093bb9b24a",
+    "Source/ClashSmartWatchdog/TelemetryPump.cs":  "ba63737d6c8e9857341147be682b001535c33cda26df7d02564366348df99e52",
+    "Source/ClashSmartWatchdog/AppConfig.cs":  "35de241df1df49e0947e7053b1cf13ded96a8d786a2abb6f4f80f00c26069dd6",
+    "Source/ClashSmartWatchdog/Models.cs":  "ff42371acc4311a76a57fef0523a9e05965373486eb917600d28fbc3b621771b"
+}
