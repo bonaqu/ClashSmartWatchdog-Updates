@@ -1,0 +1,171 @@
+name: Windows .NET 10 build and UI gates
+
+on:
+  push:
+    branches: [bonaqu_projects, main, master, 'fix/**']
+    paths:
+      - 'Source/**'
+      - 'Clash_Profile/**'
+      - 'Scripts/**'
+      - '.github/**'
+      - 'manifest.json'
+      - 'Tests/**'
+      - 'Payload/**'
+      - 'SHA256SUMS.txt'
+      - '.gitattributes'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compile-and-ui:
+    name: Build + isolated WinForms UI/tray checks
+    runs-on: windows-2025
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Install Python for integrity checks
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Prepare Full HD test desktop (runner only)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen
+          Write-Host "CI desktop: $($screen.Bounds); working area: $($screen.WorkingArea)"
+          if ($screen.Bounds.Width -lt 1920 -or $screen.Bounds.Height -lt 1080 -or
+              $screen.WorkingArea.Width -lt 1600 -or $screen.WorkingArea.Height -lt 936) {
+              throw 'CI desktop cannot host the unchanged fixed-size Watchdog window and full layout matrix.'
+          }
+      - name: Build, run isolated UI tests and verify no hangs
+        shell: pwsh
+        env:
+          WATCHDOG_RELEASE_NOTES_FILE: ${{ github.workspace }}/Docs/RELEASE_NOTES.md
+        run: ./.github/scripts/Verify-Windows.ps1
+      - name: Verify manual speed measurement and endpoint fallback
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet build Source/ClashSmartWatchdog/ClashSmartWatchdog.csproj -c Release -r win-x64 -p:PublishSingleFile=false -p:SelfContained=false -o .ci-output/manual-speed-library
+          if ($LASTEXITCODE -ne 0) { throw 'Speed test library build failed.' }
+          $dll = Join-Path $PWD '.ci-output/manual-speed-library/ClashSmartWatchdog.dll'
+          dotnet run --project Tests/ManualSpeedTest/ManualSpeedTest.csproj -c Release -- $dll
+          if ($LASTEXITCODE -ne 0) { throw 'Manual speed transfer regression.' }
+      - name: Verify real DNS and rule transactions
+        timeout-minutes: 7
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Hosted CI only.' }
+          $out = Join-Path $PWD '.ci-output/real-dns'
+          New-Item -ItemType Directory -Path $out -Force | Out-Null
+          $manifest = Get-Content -LiteralPath 'manifest.json' -Raw | ConvertFrom-Json
+          if ([string]::IsNullOrWhiteSpace($manifest.version)) { throw 'Missing release version.' }
+          $archive = Join-Path $out 'mihomo.zip'
+          $download = 'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.32/mihomo-windows-amd64-compatible-v1.19.32.zip'
+          Invoke-WebRequest -Uri $download -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne '974a4d7ad69aed27aa2e8f91d61113573c14dadb14562c63e58effabf59816f0') {
+            throw 'Mihomo release SHA256 mismatch.'
+          }
+          $unpack = Join-Path $out 'core'
+          Expand-Archive -LiteralPath $archive -DestinationPath $unpack
+          $binaries = @(Get-ChildItem -LiteralPath $unpack -Recurse -File -Filter '*.exe')
+          if ($binaries.Count -ne 1) { throw 'Expected exactly one Mihomo executable.' }
+          $local = [Environment]::GetFolderPath('LocalApplicationData')
+          $coreDir = Join-Path $local 'Programs/Clash Verge'
+          if (Test-Path -LiteralPath $coreDir) { throw 'Refusing to overwrite an existing Clash installation.' }
+          New-Item -ItemType Directory -Path $coreDir -Force | Out-Null
+          try {
+            Copy-Item -LiteralPath $binaries[0].FullName -Destination (Join-Path $coreDir 'verge-mihomo.exe')
+            $exe = Join-Path $PWD '.ci-output/publish/ClashSmartWatchdog.exe'
+            if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Missing previously verified Watchdog executable.' }
+            $fixture = Join-Path $out 'fixture'
+            $report = Join-Path $out 'rules-transactions.json'
+            $arguments = @('--rules-transaction-self-test', '--data-root', ('"' + $fixture + '"'), '--json-out', ('"' + $report + '"'))
+            $p = Start-Process -FilePath $exe -ArgumentList $arguments -WindowStyle Hidden -PassThru
+            try {
+              if (-not $p.WaitForExit(150000)) { $p.Kill($true); throw 'DNS transaction self-test timed out.' }
+              if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Raw }
+              if ($p.ExitCode -ne 0) { throw "DNS transaction self-test failed: $($p.ExitCode)" }
+              $result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+              foreach ($name in @('ok','isolated','dnsTransactionPreservesRulesAndSelection','dnsScopeAndSystemFallback','dnsRollbackAndConcurrentEdit','googleHttpsRegressionRollback','dnsUndoLastSuccess','dnsPrivateMergeAndPendingRecovery','dnsBackupIntegrity')) {
+                if ($result.$name -ne $true) { throw "Missing mandatory DNS verification: $name" }
+              }
+              if ($result.version -ne $manifest.version) { throw 'Version mismatch.' }
+            } finally { $p.Dispose() }
+          } finally {
+            Remove-Item -LiteralPath $coreDir -Recurse -Force
+          }
+      - name: Preserve DNS transaction test report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-mihomo-dns-transaction-report
+          path: |
+            .ci-output/real-dns/rules-transactions.json
+            .ci-output/real-dns/fixture/fixture-core.log
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve simulated game and DPI evidence
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verified-game-and-synthetic-dpi-evidence
+          path: |
+            .ci-output/environment/environment-results.json
+            .ci-output/engine-failover/failover-results.json
+            .ci-output/controller-scenarios/controller-results.json
+            .ci-output/environment/game.stdout.log
+            .ci-output/environment/game.stderr.log
+            .ci-output/environment/background-game.stdout.log
+            .ci-output/environment/background-game.stderr.log
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-winforms-tests
+          path: .ci-output/
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Package verified full Windows installer and sources
+        if: success()
+        shell: pwsh
+        run: |
+          python Tests/build_ci_distribution.py
+          if ($LASTEXITCODE -ne 0) { throw 'CI distribution integrity failed' }
+      - name: Publish verified installable ZIP
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verified-clash-watchdog-installer-and-source
+          path: .ci-output/release/ClashSmartWatchdog-verified-installer-and-source.zip
+          if-no-files-found: error
+          retention-days: 14
+      # No artifact is published if ANY mandatory UI test fails.
+      - name: Publish verified Windows binaries
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verified-clash-watchdog-win-x64
+          path: .ci-output/publish/
+          if-no-files-found: error
+          retention-days: 14
